@@ -53,12 +53,10 @@ cabal run scripts/check.hs              # validates every post and says exactly 
 cabal run scripts/check.hs -- --test    # tests for the checker itself
 ```
 
-You need [GHC and cabal](https://www.haskell.org/ghcup/) (GHC 9.10, cabal 3.16 are what CI uses). Run the commands from
-the root of this repository. The first run downloads and builds a few libraries, which takes a few minutes. After that
-it is quick. There is no project file: the dependencies are listed at the top of `scripts/check.hs`.
-
-The same checks run on every pull request and every push to `main`. A post that fails them does not get
-published.
+You need [GHC and cabal](https://www.haskell.org/ghcup/). CI uses GHC 9.14.1 and cabal 3.18.2.0, the versions GitHub's
+runners already have installed. Run the commands from the root of this repository. The first run downloads and compiles
+a few small libraries, which takes a couple of minutes. After that it takes a second or two. There is no project file: the
+libraries are listed at the top of `scripts/check.hs`, along with a date that fixes which versions of them are used.
 
 ## How posts reach the site
 
@@ -94,4 +92,16 @@ site repository needs its own secrets for deploying; its README covers them.
 
 ## Licence
 
-GPL-3.0, see `LICENSE`.
+The articles and the software in this repository are licensed separately. [`LICENSE`](LICENSE) explains the
+structure and lists exactly which files each licence covers.
+
+| What                                                                              | Licence                                                                       |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `content/`: articles, blog posts and other original editorial content             | CC BY-NC-ND 4.0, in [`LICENSE-CC-BY-NC-ND`](LICENSE-CC-BY-NC-ND)              |
+| `scripts/`, `schema/`, `.github/`, supporting files and this README               | MIT, in [`LICENSE-MIT`](LICENSE-MIT)                                          |
+| The CyberNewt name, logo and associated branding                                  | All rights reserved                                                           |
+
+In short: you may share the articles for non-commercial purposes, with credit and unchanged, but not publish modified
+versions. You may reuse the code, schema and workflows under the MIT licence. The name and branding are not licensed
+for use. Third-party materials keep their own licences. Earlier versions of this repository were published under
+different terms; the new terms apply going forward and do not take away anything already received. See `LICENSE`.

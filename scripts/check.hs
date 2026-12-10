@@ -2,16 +2,21 @@
 {- cabal:
 build-depends:
     base >=4.18 && <5,
-    aeson >=2.1,
+    HsYAML,
     bytestring,
+    containers,
     directory,
     filepath,
     regex-tdfa,
     text,
-    time,
-    yaml
+    time
 default-language: GHC2021
 ghc-options: -Wall
+-}
+{- project:
+-- Fixes which Hackage packages the libraries above can resolve to, so a later release of one of them cannot
+-- change what this script builds against, or force a rebuild in CI. Move the date forward to update them.
+index-state: 2026-12-10T16:32:52Z
 -}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -30,20 +35,19 @@ module Main (main) where
 
 import Control.Exception (IOException, try)
 import Control.Monad (forM, unless)
-import Data.Aeson (Object, Value (..), eitherDecodeStrict)
-import qualified Data.Aeson.Key as Key
-import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
+import qualified Data.ByteString.Lazy as BL
 import Data.Char (isAsciiLower, isDigit, isSpace)
 import Data.Foldable (toList)
 import Data.List (isPrefixOf, nub, sort)
+import qualified Data.Map.Strict as KM
 import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as TE
 import qualified Data.Text.IO as TIO
 import Data.Time.Calendar (fromGregorianValid)
-import qualified Data.Yaml as Yaml
+import qualified Data.YAML as Y
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.Environment (getArgs, lookupEnv)
 import System.Exit (ExitCode (..), exitWith)
@@ -58,6 +62,35 @@ type Problem = Text
 -- | What sits in content/: a loose file, or a folder with the bytes of its index.md (if it has one).
 data Entry = Loose | Folder (Maybe BS.ByteString)
 
+-- | The plain data both the schema and a post's frontmatter are read into. It has the shape of JSON.
+data Value = Object Object | Array [Value] | String Text | Number Double | Bool Bool | Null
+  deriving (Eq, Show)
+
+type Object = KM.Map Text Value
+
+-- | Reads YAML into a 'Value'. JSON is YAML, so this reads the schema file as well. Dates such as 2026-12-01
+-- stay text (YAML 1.2), and words like yes and no are text, not booleans.
+parseYaml :: BS.ByteString -> Either Text Value
+parseYaml bytes = case Y.decodeNode (BL.fromStrict bytes) of
+  Left (pos, message) -> Left (T.pack ("line " ++ show (Y.posLine pos) ++ ": " ++ message))
+  Right [] -> Right Null
+  Right [Y.Doc node] -> convert node
+  Right _ -> Left "there is more than one YAML document"
+  where
+    convert :: Y.Node loc -> Either Text Value
+    convert (Y.Scalar _ scalar) = Right $ case scalar of
+      Y.SNull -> Null
+      Y.SBool b -> Bool b
+      Y.SInt n -> Number (fromInteger n)
+      Y.SFloat d -> Number d
+      Y.SStr t -> String t
+      Y.SUnknown _ t -> String t
+    convert (Y.Sequence _ _ nodes) = Array <$> traverse convert nodes
+    convert (Y.Mapping _ _ pairs) = Object . KM.fromList <$> traverse entry (KM.toList pairs)
+    convert (Y.Anchor _ _ node) = convert node
+    entry (Y.Scalar _ (Y.SStr key), node) = (,) key <$> convert node
+    entry _ = Left "every key must be plain text"
+
 -- ---------------------------------------------------------------------------------------------------------
 -- Checking one post
 
@@ -69,8 +102,8 @@ checkPost schema slug markdown =
   ]
     ++ case splitFrontmatter markdown of
       Nothing -> ["The file must start with a frontmatter block between two \"---\" lines."]
-      Just (front, body) -> case Yaml.decodeEither' (TE.encodeUtf8 front) of
-        Left err -> ["The frontmatter is not valid YAML: " <> firstLine (T.pack (Yaml.prettyPrintParseException err))]
+      Just (front, body) -> case parseYaml (TE.encodeUtf8 front) of
+        Left err -> ["The frontmatter is not valid YAML: " <> firstLine err]
         Right (Object fields) ->
           validateFields fields
             ++ ["The post has no text after the frontmatter." | T.all isBlank body]
@@ -124,14 +157,26 @@ known =
 -- | Keywords in a schema that the checker would silently skip.
 unsupported :: Value -> [Text]
 unsupported (Object o) =
-  [Key.toText k | k <- KM.keys o, Key.toText k `notElem` known]
+  [k | k <- KM.keys o, k `notElem` known]
     ++ ["additionalProperties (only false is understood)" | Just (Object _) <- [KM.lookup "additionalProperties" o]]
-    ++ concat [unsupported sub | (k, v) <- KM.toList o, sub <- children (Key.toText k) v]
+    ++ ["pattern " <> p | Just (String p) <- [KM.lookup "pattern" o], untranslatable p]
+    ++ concat [unsupported sub | (k, v) <- KM.toList o, sub <- children (k) v]
   where
     children "properties" (Object props) = KM.elems props
     children "items" v@(Object _) = [v]
     children _ _ = []
 unsupported _ = []
+
+-- | JSON Schema patterns are written for JavaScript regular expressions; the matcher here speaks POSIX. The two
+-- agree on everything the schema uses except `\d`, which is translated. Anything else with a backslash, and
+-- the "(?" group syntax, is refused by `unsupported` rather than risk a pattern that quietly matches wrongly.
+posixPattern :: Text -> Text
+posixPattern = T.replace "\\d" "[0-9]"
+
+untranslatable :: Text -> Bool
+untranslatable p = "\\" `T.isInfixOf` withoutDigits || "(?" `T.isInfixOf` p
+  where
+    withoutDigits = T.replace "\\d" "" p
 
 -- | Every way the value breaks the schema, not just the first.
 validate :: Object -> [Text] -> Value -> [Problem]
@@ -140,26 +185,26 @@ validate schema path value = concatMap keyword (KM.toList schema)
     field = T.intercalate "." path
     named = "\"" <> field <> "\""
 
-    keyword (key, rule) = case (Key.toText key, rule) of
+    keyword (key, rule) = case (key, rule) of
       ("type", String t)
         | not (hasType t) -> [named <> " must be " <> typeName t <> "."]
       ("required", Array names) ->
         [ "\"" <> n <> "\" is required."
-        | String n <- toList names, Object o <- [value], not (KM.member (Key.fromText n) o) ]
+        | String n <- toList names, Object o <- [value], not (KM.member (n) o) ]
       ("additionalProperties", Bool False) ->
-        [ "\"" <> Key.toText k <> "\" is not a known field. Check the spelling, or see schema/post.schema.json."
+        [ "\"" <> k <> "\" is not a known field. Check the spelling, or see schema/post.schema.json."
         | Object o <- [value], Just (Object props) <- [KM.lookup "properties" schema]
         , k <- KM.keys o, not (KM.member k props) ]
       ("properties", Object props) ->
         concat
-          [ validate sub (path ++ [Key.toText k]) child
+          [ validate sub (path ++ [k]) child
           | Object o <- [value], (k, Object sub) <- KM.toList props, Just child <- [KM.lookup k o] ]
       ("minLength", Number n) ->
         [named <> " must have at least " <> count n <> " characters." | String s <- [value], fromIntegral (T.length s) < n]
       ("maxLength", Number n) ->
         [named <> " must have at most " <> count n <> " characters." | String s <- [value], fromIntegral (T.length s) > n]
       ("pattern", String p) ->
-        [named <> " has the wrong format." <> hint | String s <- [value], not (T.unpack s =~ T.unpack p)]
+        [named <> " has the wrong format." <> hint | String s <- [value], not (matches p s)]
       ("minItems", Number n) ->
         [named <> " must have at least " <> count n <> " item(s)." | Array xs <- [value], fromIntegral (length xs) < n]
       ("maxItems", Number n) ->
@@ -180,6 +225,8 @@ validate schema path value = concatMap keyword (KM.toList schema)
       _ -> False
 
     count n = T.pack (show (floor n :: Integer))
+
+    matches p s = T.unpack s =~ T.unpack (posixPattern p)
 
     hint
       | field == "date" = " Use YYYY-MM-DD, for example 2026-12-01."
@@ -229,8 +276,8 @@ loadSchema root = do
   let file = root </> "schema" </> "post.schema.json"
   result <- try (BS.readFile file) :: IO (Either IOException BS.ByteString)
   bytes <- either (const (bail ("Cannot read " ++ file ++ ". Run this from the repository root."))) pure result
-  case eitherDecodeStrict bytes of
-    Left err -> bail (file ++ " is not valid JSON: " ++ err)
+  case parseYaml bytes of
+    Left err -> bail (file ++ " is not valid JSON: " ++ T.unpack err)
     Right schema@(Object o) -> case unsupported schema of
       [] -> pure o
       keys -> bail (file ++ " uses JSON Schema this checker does not apply: " ++ T.unpack (T.intercalate ", " keys))
@@ -344,6 +391,7 @@ tests schema =
   , expectMentions "rejects a summary that is too short" (check (post [("summary", Just "Too short")])) ["\"summary\" must have at least 20 characters."]
   , expectMentions "rejects a draft flag that is not true or false" (check (post [("draft", Just "maybe")])) ["\"draft\" must be true or false."]
   , expectEqual "reports every problem at once" (length (check (post [("title", Nothing), ("date", Just "soon"), ("tags", Nothing)]))) 3
+  , expectMentions "rejects a field written twice" (check (T.replace "date: 2026-12-01\n" "date: 2026-12-01\ndate: 2026-12-02\n" (post []))) ["not valid YAML"]
   , expectMentions "asks for frontmatter when there is none" (check "Just some text.\n") ["must start with a frontmatter block"]
   , expectMentions "explains broken YAML" (check "---\ntitle: \"unterminated\n---\n\nBody\n") ["not valid YAML"]
   , expectMentions "insists on a key: value block" (check "---\n- one\n- two\n---\n\nBody\n") ["\"key: value\" lines"]
@@ -362,9 +410,12 @@ tests schema =
       ["content/empty-folder/", "content/loose-post.md"]
   , expectMentions "flags a file that is not UTF-8" (map snd (checkContent schema [("bad-bytes", Folder (Just (BS.pack [0xff, 0xfe, 0x00])))])) ["not valid UTF-8"]
   , expectEqual "refuses a schema keyword it would skip" (unsupported (Object (KM.fromList [("format", String "date")]))) ["format"]
+  , expectEqual "accepts the pattern escapes it can translate" (unsupported (patternSchema "^\\d{4}-[a-z]+(-x)*$")) []
+  , expectEqual "refuses a pattern escape it cannot translate" (unsupported (patternSchema "^\\w+$")) ["pattern ^\\w+$"]
   , expectEqual "escapes annotations so a message cannot end the command" (escapeData "100%\nnext") "100%25%0Anext"
   , expectEqual "escapes annotation file names" (escapeProperty "a,b:c") "a%2Cb%3Ac"
   ]
   where
     check = checkPost schema "a-fine-post"
     folder = Folder . Just . TE.encodeUtf8
+    patternSchema p = Object (KM.fromList [("pattern", String p)])
