@@ -12,7 +12,7 @@ content/
     ...               optional: files that belong to this post, such as images
 schema/
   post.schema.json    what the frontmatter may contain
-scripts/              the checker and its tests
+scripts/check.hs       the checker and its tests, in Haskell (one file)
 ```
 
 - **One folder per post.** The folder name is the post's address: `content/patch-tuesday-recap/` becomes
@@ -49,10 +49,13 @@ relative image links such as `![](chart.png)`, so link images by full address fo
 ## Checking your work
 
 ```sh
-npm ci
-npm run check    # validates every post and says exactly what is wrong
-npm test         # tests for the checker itself
+cabal run scripts/check.hs              # validates every post and says exactly what is wrong
+cabal run scripts/check.hs -- --test    # tests for the checker itself
 ```
+
+You need [GHC and cabal](https://www.haskell.org/ghcup/) (GHC 9.10, cabal 3.16 are what CI uses). Run the commands from
+the root of this repository. The first run downloads and builds a few libraries, which takes a few minutes. After that
+it is quick. There is no project file: the dependencies are listed at the top of `scripts/check.hs`.
 
 The same checks run on every pull request and every push to `main`. A post that fails them does not get
 published.

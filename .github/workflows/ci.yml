@@ -22,13 +22,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: haskell-actions/setup@v2
+        id: haskell
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run check
+          ghc-version: "9.10.3"
+          cabal-version: "3.16.1.0"
+      # The first build compiles a few libraries; this keeps them for the next run. A change to the script
+      # (which lists its libraries) starts a fresh cache.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.haskell.outputs.cabal-store }}
+            ~/.cache/cabal
+          key: haskell-${{ runner.os }}-ghc-9.10.3-${{ hashFiles('scripts/check.hs') }}
+          restore-keys: haskell-${{ runner.os }}-ghc-9.10.3-
+      - run: cabal update
+      - name: Test the checker
+        run: cabal run scripts/check.hs -- --test
+      - name: Check the posts
+        run: cabal run scripts/check.hs
 
   publish:
     needs: check

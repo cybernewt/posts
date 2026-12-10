@@ -1,1 +1,2 @@
-node_modules
+# cabal's build output, if it is ever run in project mode
+dist-newstyle
