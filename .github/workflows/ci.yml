@@ -1,0 +1,57 @@
+name: Check and publish
+
+# Pull requests are checked. When something lands on main it is checked again, and then the site repository is
+# told to redeploy (its "Test and deploy" workflow, which skips its own tests for this). The site's build pulls
+# the latest posts from here, so nothing is copied by this workflow.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One publish at a time, in order, so a quick second push cannot overtake the first.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run check
+
+  publish:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Tell the site to redeploy
+        env:
+          # A token allowed to send events to the site repository. GITHUB_TOKEN cannot: it only works in this repository.
+          SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+          SITE_REPO: cybernewt/site
+        run: |
+          if [ -z "$SITE_DISPATCH_TOKEN" ]; then
+            echo "::error::The SITE_DISPATCH_TOKEN secret is not set. Create a fine-grained token for the site repository with the Contents: read and write permission, save it under Settings > Secrets and variables > Actions, then re-run this workflow. See 'How posts reach the site' in the README."
+            exit 1
+          fi
+
+          # No payload: the site's build pulls the latest main from here, so it needs to know only that something changed.
+          # --fail-with-body: a rejected request fails the step and still shows what GitHub said. Success is a 204 with no body.
+          curl --silent --show-error --fail-with-body --retry 3 --retry-delay 5 \
+            -X POST "https://api.github.com/repos/$SITE_REPO/dispatches" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d '{"event_type":"posts-updated"}'
+          echo "Told $SITE_REPO to redeploy"
