@@ -1,6 +1,7 @@
 ---
 title: 'Deloitte payroll breach report: what employees should verify'
 date: 2026-12-14
+time: 11:00
 summary: The reported Deloitte payroll notice describes possible exposure, not a confirmed field-by-field account for every employee. Here is what to verify before deciding on a response.
 tags: [data-breaches, employee-data, payroll-security]
 ---
