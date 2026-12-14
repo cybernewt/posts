@@ -39,6 +39,7 @@ The body is GitHub-flavoured markdown: headings, lists, tables, task lists, foot
 | --------- | -------- | ---------------------------------------------------------------------- |
 | `title`   | yes      | Up to 120 characters. Quote it if it contains a colon                  |
 | `date`    | yes      | `YYYY-MM-DD`, a real date. Newest first on the site                    |
+| `time`    | no       | `"HH:MM"`, 24-hour, UTC: when the post was made. Quote it           |
 | `summary` | yes      | 20 to 280 characters                                                   |
 | `tags`    | yes      | One to six, no repeats, lowercase words joined by hyphens (`supply-chain`) |
 | `draft`   | no       | `true` keeps the post off the site while you write it                  |

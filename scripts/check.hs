@@ -230,6 +230,7 @@ validate schema path value = concatMap keyword (KM.toList schema)
 
     hint
       | field == "date" = " Use YYYY-MM-DD, for example 2026-12-01."
+      | field == "time" = " Use HH:MM on a 24-hour clock in UTC, in quotes, for example \"14:30\"."
       | "tags" `T.isPrefixOf` field = " Tags are lowercase words joined by hyphens, like \"supply-chain\"."
       | otherwise = ""
 
@@ -362,7 +363,7 @@ post :: [(Text, Maybe Text)] -> Text
 post overrides =
   T.unlines (["---"] ++ [k <> ": " <> v | k <- order, Just v <- [field k]] ++ ["---", "", "Body text."])
   where
-    order = ["title", "date", "summary", "tags", "draft", "tag"]
+    order = ["title", "date", "time", "summary", "tags", "draft", "tag"]
     defaults =
       [ ("title", "\"A fine headline\"")
       , ("date", "2026-12-01")
@@ -383,6 +384,10 @@ tests schema =
   , expectEqual "names a missing required field" (check (post [("summary", Nothing)])) ["\"summary\" is required."]
   , expectMentions "rejects a misspelt field instead of ignoring it" (check (post [("tag", Just "[oops]")])) ["\"tag\" is not a known field"]
   , expectMentions "rejects a date in the wrong shape" (check (post [("date", Just "1/12/2026")])) ["\"date\" has the wrong format.", "YYYY-MM-DD"]
+  , expectEqual "accepts a time of day" (check (post [("time", Just "\"14:30\"")])) []
+  , expectEqual "accepts the first and last minutes of the day" (check (post [("time", Just "\"00:00\"")]) ++ check (post [("time", Just "\"23:59\"")])) []
+  , expectMentions "rejects a time that is not a time of day" (check (post [("time", Just "\"24:00\"")])) ["\"time\" has the wrong format.", "HH:MM"]
+  , expectMentions "rejects a time without its minutes" (check (post [("time", Just "\"14\"")])) ["\"time\" has the wrong format."]
   , expectMentions "rejects a date that does not exist" (check (post [("date", Just "2026-02-30")])) ["not a real calendar date"]
   , expectMentions "rejects a tag with capitals" (check (post [("tags", Just "[Ransomware]")])) ["\"tags.0\" has the wrong format."]
   , expectMentions "rejects a tag with a space" (check (post [("tags", Just "[supply chain]")])) ["\"tags.0\" has the wrong format."]
