@@ -1,6 +1,7 @@
 ---
 title: 'Windows Hello after December updates: triage before rollback'
 date: 2026-12-14
+time: 12:00
 summary: Compare reported Windows Hello failures with the documented configuration, check conflicting PIN advice, and distinguish preventive KIR deployment from unconfirmed recovery.
 tags: [windows, windows-hello, authentication, patch-management]
 ---
