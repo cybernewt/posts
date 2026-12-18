@@ -4,7 +4,6 @@ date: 2026-12-17
 time: "00:36"
 summary: CISA added 22 KEV entries on 16 December. Map affected builds to assets, verify disputed deadlines, and keep vendor workarounds separate from compliance decisions.
 tags: [vulnerability-management, cisa-kev, patch-management]
-draft: true
 ---
 
 ## TL;DR
