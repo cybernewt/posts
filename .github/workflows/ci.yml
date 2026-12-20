@@ -1,8 +1,5 @@
-name: Check and publish
+name: Check
 
-# Pull requests are checked. When something lands on main it is checked again, and then the site repository is
-# told which commit passed. Its "Publish posts" workflow checks out that commit, renders the posts with the site's own
-# code and writes them to the R2 bucket the live site reads, so this repository needs no build tools of its own.
 on:
   pull_request:
   push:
@@ -12,9 +9,8 @@ on:
 permissions:
   contents: read
 
-# One publish at a time, in order, so a quick second push cannot overtake the first.
 concurrency:
-  group: publish
+  group: check-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -68,29 +64,22 @@ jobs:
           path: ${{ steps.haskell.outputs.cabal-store }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-  publish:
+  notify:
     needs: check
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Tell the site to publish
+      - name: Notify
         env:
-          # A token allowed to send events to the site repository. GITHUB_TOKEN cannot: it only works in this repository.
-          SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
-          SITE_REPO: cybernewt/site
+          TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
         run: |
-          if [ -z "$SITE_DISPATCH_TOKEN" ]; then
-            echo "::error::The SITE_DISPATCH_TOKEN secret is not set. Create a fine-grained token for the site repository with the Contents: read and write permission, save it under Settings > Secrets and variables > Actions, then re-run this workflow. See 'How posts reach the site' in the README."
+          if [ -z "$TOKEN" ]; then
+            echo "::error::SITE_DISPATCH_TOKEN is not set."
             exit 1
           fi
-
-          # The payload names the commit that passed the checks, so the site publishes exactly that one, even if
-          # something newer has landed on main since.
-          # --fail-with-body: a rejected request fails the step and still shows what GitHub said. Success is a 204 with no body.
           curl --silent --show-error --fail-with-body --retry 3 --retry-delay 5 \
-            -X POST "https://api.github.com/repos/$SITE_REPO/dispatches" \
+            -X POST "https://api.github.com/repos/cybernewt/site/dispatches" \
             -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" \
+            -H "Authorization: Bearer $TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             -d "{\"event_type\":\"posts-updated\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}"
-          echo "Told $SITE_REPO to publish $GITHUB_SHA"
