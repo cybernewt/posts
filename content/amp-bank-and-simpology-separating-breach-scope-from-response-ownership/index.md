@@ -4,7 +4,6 @@ date: 2026-12-20
 time: "03:42"
 summary: AMP Bank attributes the breach to Simpology, but customer exposure and notification depend on the supplier’s continuing investigation. Separate the system boundary, exposed records and response responsibilities.
 tags: [third-party-risk, data-breaches, incident-response, financial-services]
-draft: true
 ---
 
 ## TL;DR
