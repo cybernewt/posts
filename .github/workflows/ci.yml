@@ -1,48 +1,35 @@
-name: Check
+name: CI
 
+# Builds and tests the checker when it changes. On main, the result goes on the "checker" release, which upload.yml runs.
 on:
   pull_request:
+    paths: [scripts/**, schema/**, .github/workflows/ci.yml]
   push:
     branches: [main]
+    paths: [scripts/**, schema/**, .github/workflows/ci.yml]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # To update the release.
 
 concurrency:
-  group: check-${{ github.ref }}
-  cancel-in-progress: false
+  group: ci-${{ github.ref }}
 
 jobs:
-  check:
-    # Not ubuntu-latest: that label moves to a new Ubuntu release now and then, and the tools below are the ones
-    # this image already has.
+  test:
+    # The same image as in upload.yml, so the program runs there. It already has these versions of GHC and cabal.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      # These are the GHC and cabal versions the runner image ships with, so nothing is downloaded. Asking for
-      # any other version makes the action install it with ghcup, which takes about three minutes.
+        with:
+          persist-credentials: false
       - uses: haskell-actions/setup@v2
-        id: haskell
         with:
           ghc-version: "9.14.1"
           cabal-version: "3.18.2.0"
 
-      # The checker's libraries take a few minutes to compile, so they are kept between runs. The key changes
-      # when the script does (it lists the libraries), and an older cache is used as the starting point.
-      - uses: actions/cache/restore@v4
-        id: cache
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: haskell-${{ runner.os }}-ghc-9.14.1-${{ hashFiles('scripts/check.hs') }}
-          restore-keys: haskell-${{ runner.os }}-ghc-9.14.1-
-
-      # cabal verifies the package index against a set of mirrors that Hackage advertises, and one of them
-      # (objects-us-east-1.dream.io) answers 403 now and then, which fails the whole update. So: try twice, then fall
-      # back to plain https from hackage.haskell.org itself. That drops the signature check on the package index
-      # (cabal's "secure" mode needs the mirrors), but the download is still over TLS and the checker only needs a
-      # handful of well-known libraries.
+      # One of the mirrors Hackage advertises answers 403 now and then, which fails the whole update. So: try twice,
+      # then use hackage.haskell.org directly, which skips the signature check on the package index but is still TLS.
       - name: Update the package index
         run: |
           cabal update || { sleep 15; cabal update; } || {
@@ -51,35 +38,18 @@ jobs:
             echo "CABAL_CONFIG=$RUNNER_TEMP/cabal-config" >> "$GITHUB_ENV"
             CABAL_CONFIG="$RUNNER_TEMP/cabal-config" cabal update
           }
-      - name: Test the checker
-        run: cabal run scripts/check.hs -- --test
-      - name: Check the posts
-        run: cabal run scripts/check.hs
-
-      # Saved even when a step above failed, so a failing post does not throw the compiled libraries away.
-      - name: Keep the compiled libraries
-        if: ${{ always() && steps.cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ steps.haskell.outputs.cabal-store }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-  notify:
-    needs: check
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Notify
-        env:
-          TOKEN: ${{ secrets.HERALD_DISPATCH_TOKEN }}
+      - name: Build
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::error::HERALD_DISPATCH_TOKEN is not set."
-            exit 1
-          fi
-          curl --silent --show-error --fail-with-body --retry 3 --retry-delay 5 \
-            -X POST "https://api.github.com/repos/cybernewt/herald/dispatches" \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            -d "{\"event_type\":\"posts-updated\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}"
+          cabal build scripts/check.hs
+          cp "$(cabal list-bin scripts/check.hs)" "$RUNNER_TEMP/check"
+      - name: Test
+        run: '"$RUNNER_TEMP/check" --test'
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view checker > /dev/null 2>&1 ||
+            gh release create checker --prerelease --title "Checker" --notes "The compiled scripts/check.hs, used to check posts."
+          gh release upload checker "$RUNNER_TEMP/check" --clobber

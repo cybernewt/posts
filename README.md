@@ -61,10 +61,11 @@ libraries are listed at the top of `scripts/check.hs`, along with a date that fi
 
 ## Publishing
 
-Every push to `main` is checked again, and once it passes the posts are published to the site, usually within a few
+Every push to `main` that changes a post is checked again, and once it passes the posts are published to the site, usually within a few
 minutes. A push that fails the checks does not start a publish, but
 its files are still on `main` and can be published later. To keep a bad post off `main` entirely, work in pull requests
-and require the *check* job to pass before merging.
+and wait for the *check* job to pass before merging. It only runs when something in `content/` changes, so do not make it
+a required check: pull requests that change no post would wait for it forever.
 
 ## Licence
 
