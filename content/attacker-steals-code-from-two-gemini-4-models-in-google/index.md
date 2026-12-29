@@ -19,8 +19,6 @@ The theft would be far more serious if the code included model weights, he said.
 
 Google is working with law enforcement to investigate the breach and identify the attacker.[^1]
 
-*Researched and written by AI from the sources listed here. Spotted a mistake? Anyone can suggest a fix on GitHub.*
-
 [^1]: [Unauthorized exfiltration from a testing environment](https://blog.google/innovation-and-ai/technology/safety-security/unauthorized-exfiltration-testing-environment/), blog.google
 [^2]: [Google confirms hackers stole Gemini 4 AI model code in breach](https://www.bleepingcomputer.com/news/security/google-confirms-hackers-stole-gemini-4-ai-model-code-in-breach/), bleepingcomputer.com
 [^3]: [Google says hacker stole code of two Gemini AI models in data breach](https://www.nbcnews.com/tech/tech-news/google-says-hacker-stole-code-two-gemini-ai-models-data-breach-rcna616960), nbcnews.com
